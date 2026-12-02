@@ -51,6 +51,7 @@ jobs:
       - name: Run summary
         env:
           KIMI_API_KEY: ${{ secrets.KIMI_API_KEY }}
+          KIMI_MODEL: ${{ vars.KIMI_MODEL || 'kimi-k3' }}
           SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}

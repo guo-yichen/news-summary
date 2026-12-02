@@ -1,12 +1,13 @@
-"""使用 Claude 对抓取的内容进行总结
+"""使用 Kimi 对抓取的内容进行总结
 
 架构说明（参考 follow-builders 的设计）：
   - prepare_digest()：纯数据整理，输出结构化 JSON，不调用 LLM
-  - summarize()：将 JSON 送给 Claude 生成可读摘要
+  - summarize()：将 JSON 送给 Kimi 生成可读摘要
   两步分离，便于调试和复用。
 """
 
 import json
+import os
 import time
 from openai import OpenAI, BadRequestError, RateLimitError
 from src.fetchers.base import RawItem
@@ -122,7 +123,7 @@ def prepare_digest(items: list[RawItem]) -> dict:
 def summarize(
     items: list[RawItem],
     api_key: str | None = None,
-    model: str = "moonshot-v1-128k",
+    model: str | None = None,
     language: str = "zh",
 ) -> str:
     """调用 Kimi 生成总结。
@@ -141,7 +142,9 @@ def summarize(
 
     system_prompt = _PROMPTS.get(language, _PROMPTS["zh"])
 
-    client = OpenAI(api_key=api_key, base_url="https://api.moonshot.cn/v1")
+    model = model or os.environ.get("KIMI_MODEL") or "kimi-k3"
+    client = OpenAI(api_key=api_key, base_url="https://api.moonshot.cn/v1",
+                    timeout=180.0, max_retries=0)
 
     def _call_api(payload: str) -> str:
         for attempt in range(3):
@@ -149,14 +152,22 @@ def summarize(
                 response = client.chat.completions.create(
                     model=model,
                     max_tokens=8192,
+                    extra_body={"thinking": {"type": "disabled"}},
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": payload},
                     ],
                 )
-                return response.choices[0].message.content
+                choice = response.choices[0]
+                if choice.finish_reason != "stop" or not choice.message.content or not choice.message.content.strip():
+                    raise RuntimeError(
+                        f"Kimi 摘要未完成（finish_reason={choice.finish_reason}），不保存或推送。"
+                    )
+                return choice.message.content
             except RateLimitError as e:
                 print(f"[Kimi 429] attempt {attempt + 1}/3: {e}")
+                if getattr(e, "code", None) in {"insufficient_quota", "insufficient_balance"}:
+                    raise RuntimeError("Kimi API 余额或配额不足，请核对运行环境中密钥所属账号。") from e
                 if attempt < 2:
                     time.sleep(30 * (attempt + 1))
                     continue
@@ -166,13 +177,7 @@ def summarize(
     try:
         return _call_api(content)
     except RateLimitError as e:
-        print(f"[Kimi fallback] 三次重试后仍 429，返回占位符。原始错误: {e}")
-        fallback = {
-            "zh": "今日摘要生成失败：API 负载过高，请稍后重试。",
-            "en": "Summary generation failed: API engine overloaded. Please try again later.",
-            "bilingual": "今日摘要生成失败：API 负载过高。\nSummary generation failed: API engine overloaded.",
-        }
-        return fallback.get(language, fallback["zh"])
+        raise RuntimeError("Kimi API 限流，三次重试仍失败；本次任务失败，不发布错误日报。") from e
     except BadRequestError as e:
         if "content_filter" not in str(e) and "high risk" not in str(e):
             raise
@@ -201,12 +206,7 @@ def summarize(
                 passed_items.extend(source_items)
 
         if not passed_items:
-            fallback = {
-                "zh": "今日摘要生成失败：所有内容均被 API 内容过滤器拦截。",
-                "en": "Summary generation failed: all content was blocked by the API content filter.",
-                "bilingual": "今日摘要生成失败：所有内容均被 API 内容过滤器拦截。\nSummary generation failed: all content was blocked.",
-            }
-            return fallback.get(language, fallback["zh"])
+            raise RuntimeError("所有来源均被内容过滤器拦截，不发布错误日报。")
 
         clean_digest = prepare_digest(passed_items)
         clean_content = json.dumps(clean_digest, ensure_ascii=False, indent=2)

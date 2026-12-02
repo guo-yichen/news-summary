@@ -62,7 +62,7 @@ language: zh        # zh | en | bilingual
 ### 3. Set environment variables
 
 ```bash
-export ANTHROPIC_API_KEY=your-claude-api-key
+export KIMI_API_KEY=your-kimi-api-key
 
 # Notion (optional)
 export NOTION_TOKEN=your-notion-token
@@ -108,6 +108,12 @@ Then add to `sources.yaml`:
   max_tweets: 30
 ```
 
+The summarizer uses `kimi-k3` by default. Override it with the `KIMI_MODEL`
+environment variable, or the GitHub Actions repository variable of the same name.
+The retired `moonshot-v1` models return HTTP 404 even when the account has credits.
+Generation failures stop the job before saving or delivering a digest.
+Run regression tests with `python -m unittest discover -s tests -v`.
+
 ## ⚙️ GitHub Actions Setup
 
 Fork this repo, then go to **Settings → Secrets and variables → Actions** and add:
@@ -115,7 +121,7 @@ Fork this repo, then go to **Settings → Secrets and variables → Actions** an
 | Secret | Description |
 |--------|-------------|
 | `SOURCES_YAML` | Base64-encoded content of your `sources.yaml` |
-| `ANTHROPIC_API_KEY` | Claude API key |
+| `KIMI_API_KEY` | Kimi API key |
 | `NOTION_TOKEN` | Notion integration token |
 | `NOTION_DATABASE_ID` | Notion database ID |
 | `EMAIL_USER` | Gmail address for sending |
@@ -228,7 +234,7 @@ language: zh        # zh | en | bilingual
 ### 3. 设置环境变量
 
 ```bash
-export ANTHROPIC_API_KEY=你的-claude-api-key
+export KIMI_API_KEY=你的-kimi-api-key
 
 # Notion（可选）
 export NOTION_TOKEN=你的-notion-token
@@ -281,7 +287,7 @@ Fork 本仓库，然后在 **Settings → Secrets and variables → Actions** �
 | Secret | 说明 |
 |--------|------|
 | `SOURCES_YAML` | `sources.yaml` 的 base64 编码内容 |
-| `ANTHROPIC_API_KEY` | Claude API Key |
+| `KIMI_API_KEY` | Kimi API Key |
 | `NOTION_TOKEN` | Notion Integration Token |
 | `NOTION_DATABASE_ID` | Notion 数据库 ID |
 | `EMAIL_USER` | 发件 Gmail 地址 |
