@@ -11,7 +11,13 @@ from src.summarize import summarize
 ITEMS = [RawItem('Example', 'rss', 'Test', 'Content', 'https://example.com')]
 
 def response(text='A real digest', reason='stop'):
-    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=reason)])
+    stream = MagicMock()
+    stream.__iter__.return_value = iter([
+        SimpleNamespace(choices=[]),
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text), finish_reason=None)]),
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None), finish_reason=reason)]),
+    ])
+    return stream
 
 class SummarizeTests(unittest.TestCase):
     def setUp(self):
@@ -19,13 +25,15 @@ class SummarizeTests(unittest.TestCase):
         self.factory = self.patcher.start()
         self.addCleanup(self.patcher.stop)
         self.call = self.factory.return_value.chat.completions.create
-        self.call.return_value = response()
+        self.call.side_effect = lambda **kwargs: response()
 
     @patch.dict('os.environ', {}, clear=True)
     def test_migrated_default(self):
         self.assertEqual(summarize(ITEMS, api_key='test'), 'A real digest')
         args = self.call.call_args.kwargs
         self.assertEqual(args['model'], 'kimi-k3')
+        self.assertTrue(args['stream'])
+        self.assertEqual(args['max_tokens'], 32768)
         self.assertEqual(args['extra_body'], {'thinking': {'type': 'disabled'}})
 
     @patch.dict('os.environ', {'KIMI_MODEL': 'custom-model'})
@@ -43,9 +51,9 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(self.call.call_count, 3)
 
     def test_empty_and_truncated_responses_fail(self):
-        for text, reason in [('', 'stop'), (None, 'stop'), ('partial', 'length')]:
+        for text, reason in [('', 'stop'), (None, 'stop'), ('partial', 'length'), ('partial', None)]:
             with self.subTest(text=text, reason=reason):
-                self.call.return_value = response(text, reason)
+                self.call.side_effect = lambda **kwargs: response(text, reason)
                 with self.assertRaises(RuntimeError):
                     summarize(ITEMS, api_key='test')
 

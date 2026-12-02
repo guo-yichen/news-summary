@@ -144,26 +144,38 @@ def summarize(
 
     model = model or os.environ.get("KIMI_MODEL") or "kimi-k3"
     client = OpenAI(api_key=api_key, base_url="https://api.moonshot.cn/v1",
-                    timeout=180.0, max_retries=0)
+                    timeout=600.0, max_retries=0)
 
     def _call_api(payload: str) -> str:
         for attempt in range(3):
             try:
-                response = client.chat.completions.create(
+                stream = client.chat.completions.create(
                     model=model,
-                    max_tokens=8192,
+                    max_tokens=32768,
+                    stream=True,
                     extra_body={"thinking": {"type": "disabled"}},
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": payload},
                     ],
                 )
-                choice = response.choices[0]
-                if choice.finish_reason != "stop" or not choice.message.content or not choice.message.content.strip():
+                parts = []
+                finish_reason = None
+                with stream:
+                    for chunk in stream:
+                        if not chunk.choices:
+                            continue
+                        choice = chunk.choices[0]
+                        if choice.delta.content:
+                            parts.append(choice.delta.content)
+                        if choice.finish_reason:
+                            finish_reason = choice.finish_reason
+                result = "".join(parts)
+                if finish_reason != "stop" or not result.strip():
                     raise RuntimeError(
-                        f"Kimi 摘要未完成（finish_reason={choice.finish_reason}），不保存或推送。"
+                        f"Kimi 摘要未完成（finish_reason={finish_reason}），不保存或推送。"
                     )
-                return choice.message.content
+                return result
             except RateLimitError as e:
                 print(f"[Kimi 429] attempt {attempt + 1}/3: {e}")
                 if getattr(e, "code", None) in {"insufficient_quota", "insufficient_balance"}:
