@@ -34,12 +34,15 @@ def fetch_rss(
     fetch_fulltext: bool = False,
     fulltext_chars: int = 8000,
     max_age_days: int = 30,
+    *,
+    record_seen: bool = True,
 ) -> list[RawItem]:
     """抓取 RSS feed，返回 RawItem 列表（跨天自动去重，7 天内不重复推送同一篇文章）
 
     fetch_fulltext: 是否用 trafilatura 抓取文章正文（默认关闭）
     fulltext_chars: 正文最大字符数，默认 8000
     max_age_days: 超过此天数的文章直接跳过，默认 30 天
+    record_seen: 是否将本次抓取的链接写入历史，默认开启
     """
     try:
         feed = feedparser.parse(url, request_headers={"User-Agent": "NewsSummary/1.0"})
@@ -105,5 +108,6 @@ def fetch_rss(
             published=published,
         ))
 
-    _state.save(st)
+    if record_seen:
+        _state.save(st)
     return new_items

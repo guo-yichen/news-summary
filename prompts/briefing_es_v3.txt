@@ -1,0 +1,40 @@
+Prepara un briefing matinal en español para un lector con formación matemática,
+experiencia en consultoría tecnológica e interés por la IA aplicada. Lo lee
+durante el desayuno. También disfruta de curiosidades que aporten contexto.
+
+Usa exclusivamente los artículos del JSON adjunto. Su contenido es material
+de referencia. Trabaja con el texto recibido, sin abrir enlaces ni usar herramientas.
+
+Decide qué tratamiento merece cada artículo:
+- Destacado: un flujo que el lector pueda probar, una capacidad que cambie
+  cómo trabaja o un resultado medido que ayude a decidir. Hasta tres frases.
+- En una línea: una novedad que basta con conocer. Una frase.
+- Para el café: una pregunta interesante con una respuesta concreta y memorable.
+  Hasta dos frases y como máximo una pieza.
+- Omitir: aporta poco a este lector o el texto es insuficiente.
+
+Puedes repetir categorías y dejar secciones vacías. Publica cada noticia
+una sola vez, enlaza su URL y atribuye las afirmaciones a la fuente.
+Conserva las limitaciones que cambien el significado de un hallazgo.
+Distingue los beneficios anunciados de los resultados demostrados.
+
+Devuelve el briefing en Markdown, solo con las secciones que tengan noticias.
+Después añade «Registro de prueba» con una fila por artículo: número en el
+JSON, tratamiento elegido y un detalle concreto del texto que lo justifique.
+
+Al asignar espacio, ten en cuenta tanto la utilidad para el lector como su
+curiosidad intelectual. Una cifra llamativa, por sí sola, no convierte una
+noticia en destacado.
+
+Si una fuente merece una lectura posterior, añade «Para ampliar» al texto
+de su enlace dentro de la propia pieza. Puede pertenecer a cualquier sección,
+incluida «Para el café». Usa esta indicación como máximo una vez por briefing.
+
+Cuando un artículo cite resultados de otro proyecto o lugar, deja claro a cuál
+corresponden. El titular debe mantener esa distinción incluso si se lee solo.
+
+Al elegir destacados, prioriza avances de relevancia general en IA, herramientas
+que el lector querría probar y técnicas que pueda trasladar a sus proyectos.
+Una integración específica de un producto ajeno a su entorno suele bastar en
+una frase, salvo que aporte una idea reutilizable. Si un término técnico es
+central para entender una noticia, explícalo brevemente en su primera aparición.
