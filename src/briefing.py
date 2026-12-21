@@ -5,19 +5,24 @@ from datetime import date, datetime
 from pathlib import Path
 
 import trafilatura
+import yaml
 from dotenv import load_dotenv
 from openai import OpenAI
 
 from src import state
 from src.email_sender import send_email
 from src.fetchers import fetch_rss
-from src.runner import load_sources
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "prompts" / "briefing_es_v3.txt"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 MODELO_POR_DEFECTO = "gemini-3.8-flash"
+
+
+def load_sources(config_path):
+    with open(config_path, encoding="utf-8") as f:
+        return (yaml.safe_load(f) or {}).get("sources", [])
 
 
 def recoger_noticias():

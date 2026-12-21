@@ -159,3 +159,10 @@ class EmailSenderTests(unittest.TestCase):
         sender, recipients, raw = server.sendmail.call_args.args
         self.assertEqual(recipients, ["a@example.com", "b@example.com"])
         self.assertIn(b"Subject: Briefing 2026-12-21", raw)
+
+
+class SourcesTests(unittest.TestCase):
+    def test_example_config_contains_the_selected_rss_feeds(self):
+        fuentes = briefing.load_sources(Path(briefing.__file__).resolve().parents[1] / "sources.example.yaml")
+        rss = {f["name"] for f in fuentes if f.get("type") == "rss" and f.get("url")}
+        self.assertLessEqual({"OpenAI News", "Anthropic Engineering Blog", "Google DeepMind Blog"}, rss)
