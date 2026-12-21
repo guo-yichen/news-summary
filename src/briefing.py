@@ -1,7 +1,7 @@
 import argparse
 import json
 import os
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import trafilatura
@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from src import state
+from src.email_sender import send_email
 from src.fetchers import fetch_rss
 from src.runner import load_sources
 
@@ -78,11 +79,21 @@ def generar(prompt, lote):
     return texto + "\n"
 
 
+def datos_correo():
+    usuario = os.environ.get("EMAIL_USER")
+    clave = os.environ.get("EMAIL_PASSWORD")
+    if not usuario or not clave:
+        raise SystemExit("Faltan EMAIL_USER o EMAIL_PASSWORD. Usa --sin-correo para no enviar.")
+    return usuario, clave, os.environ.get("EMAIL_TO") or usuario
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lote", type=Path, help="Reutiliza un lote JSON guardado")
+    parser.add_argument("--sin-correo", action="store_true", help="Genera el briefing sin enviarlo")
     args = parser.parse_args()
     load_dotenv(ROOT / ".env")
+    correo = None if args.sin_correo else datos_correo()
 
     if args.lote:
         noticias = json.loads(args.lote.read_text(encoding="utf-8"))
@@ -101,15 +112,21 @@ def main():
 
     salida = ejecucion / "briefing.md"
     print(f"\n{len(noticias)} artículos. Ejecución: {ejecucion}", flush=True)
-    salida.write_text(generar(prompt, lote), encoding="utf-8")
+    briefing = generar(prompt, lote)
+    salida.write_text(briefing, encoding="utf-8")
+    print(f"\nBriefing guardado en {salida}")
+
+    if correo:
+        usuario, clave, destino = correo
+        send_email(briefing, date=date.today().isoformat(), smtp_user=usuario,
+                   smtp_password=clave, to_address=destino, language="es")
+        print("Correo enviado.")
 
     if not args.lote:
         historial = state.load()
         for noticia in noticias:
             state.mark_seen(historial, "seenArticles", noticia["url"])
         state.save(historial)
-
-    print(f"\nBriefing guardado en {salida}")
 
 
 if __name__ == "__main__":

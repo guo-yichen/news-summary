@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from src import briefing, state
+from src import briefing, email_sender, state
 from src.fetchers import fetch_rss
 
 
@@ -38,7 +38,10 @@ class BriefingTests(unittest.TestCase):
         ])))
         self.enterContext(patch.object(briefing.trafilatura, "fetch_url", return_value="<html>"))
         self.enterContext(patch.object(briefing.trafilatura, "extract", return_value="Texto. " * 80))
-        self.enterContext(patch.dict(os.environ, GEMINI_API_KEY="test-key"))
+        self.enterContext(patch.dict(os.environ, GEMINI_API_KEY="test-key",
+                                     EMAIL_USER="yo@example.com", EMAIL_PASSWORD="app-password",
+                                     EMAIL_TO="lector@example.com"))
+        self.mail = self.enterContext(patch.object(briefing, "send_email"))
         self.client = self.enterContext(patch.object(briefing, "OpenAI"))
         self.codex = self.client.return_value.chat.completions.create
         self.codex.side_effect = self.generate
@@ -112,3 +115,47 @@ class BriefingTests(unittest.TestCase):
         self.assertIn(self.first_url, self.model_input(self.codex.call_args))
         briefing.load_sources.assert_not_called()
         self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)
+
+    def test_sends_briefing_by_email_before_recording_history(self):
+        def check_history_untouched(*args, **kwargs):
+            self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)
+
+        self.mail.side_effect = check_history_untouched
+        self.run_briefing()
+        args, kwargs = self.mail.call_args
+        self.assertEqual(args, ("# Briefing\n",))
+        self.assertEqual(kwargs["to_address"], "lector@example.com")
+        self.assertEqual(kwargs["smtp_user"], "yo@example.com")
+        self.assertEqual(kwargs["language"], "es")
+        self.assertEqual(set(state.load()["seenArticles"]), {self.first_url})
+
+    def test_email_failure_preserves_history(self):
+        self.mail.side_effect = OSError("SMTP down")
+        with self.assertRaises(OSError):
+            self.run_briefing()
+        self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)
+
+    def test_missing_email_credentials_fail_before_generating(self):
+        with patch.dict(os.environ, EMAIL_PASSWORD=""):
+            with self.assertRaises(SystemExit):
+                self.run_briefing()
+        self.codex.assert_not_called()
+        self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)
+
+    def test_without_email_flag_skips_sending(self):
+        with patch.dict(os.environ, EMAIL_USER="", EMAIL_PASSWORD=""):
+            self.run_briefing("--sin-correo")
+        self.mail.assert_not_called()
+        self.assertEqual(set(state.load()["seenArticles"]), {self.first_url})
+
+
+class EmailSenderTests(unittest.TestCase):
+    @patch.object(email_sender.smtplib, "SMTP_SSL")
+    def test_spanish_subject_and_recipients(self, smtp):
+        email_sender.send_email("# Hola\n", date="2026-12-21", smtp_user="yo@example.com",
+                                smtp_password="app-password", to_address="a@example.com, b@example.com")
+        server = smtp.return_value.__enter__.return_value
+        server.login.assert_called_once_with("yo@example.com", "app-password")
+        sender, recipients, raw = server.sendmail.call_args.args
+        self.assertEqual(recipients, ["a@example.com", "b@example.com"])
+        self.assertIn(b"Subject: Briefing 2026-12-21", raw)
