@@ -104,6 +104,7 @@ class BriefingTests(unittest.TestCase):
             self.run_briefing()
         self.assertEqual(self.client.call_args.kwargs["base_url"], briefing.GEMINI_BASE_URL)
         self.assertEqual(self.client.call_args.kwargs["api_key"], "test-key")
+        self.assertEqual(self.client.call_args.kwargs["max_retries"], 5)
         self.assertEqual(self.codex.call_args.kwargs["model"], "gemini-test")
         briefings = list(self.root.glob("runs/*/briefing.md"))
         self.assertEqual([b.read_text(encoding="utf-8") for b in briefings], ["# Briefing\n"])

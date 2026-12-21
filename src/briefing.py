@@ -67,6 +67,7 @@ def generar(prompt, lote):
         api_key=os.environ["GEMINI_API_KEY"],
         base_url=GEMINI_BASE_URL,
         timeout=600,
+        max_retries=5,  # Gemini devuelve 503 cuando está saturado
     )
     respuesta = cliente.chat.completions.create(
         model=os.environ.get("GEMINI_MODEL") or MODELO_POR_DEFECTO,
