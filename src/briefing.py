@@ -1,10 +1,12 @@
 import argparse
 import json
-import subprocess
+import os
 from datetime import datetime
 from pathlib import Path
 
 import trafilatura
+from dotenv import load_dotenv
+from openai import OpenAI
 
 from src import state
 from src.fetchers import fetch_rss
@@ -13,6 +15,8 @@ from src.runner import load_sources
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "prompts" / "briefing_es_v3.txt"
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+MODELO_POR_DEFECTO = "gemini-3.8-flash"
 
 
 def recoger_noticias():
@@ -52,10 +56,33 @@ def recoger_noticias():
     return noticias
 
 
+def generar(prompt, lote):
+    cliente = OpenAI(
+        api_key=os.environ["GEMINI_API_KEY"],
+        base_url=GEMINI_BASE_URL,
+        timeout=600,
+    )
+    respuesta = cliente.chat.completions.create(
+        model=os.environ.get("GEMINI_MODEL") or MODELO_POR_DEFECTO,
+        messages=[
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": f"Artículos en JSON:\n{lote}"},
+        ],
+    )
+    eleccion = respuesta.choices[0]
+    texto = (eleccion.message.content or "").strip()
+    if eleccion.finish_reason != "stop":
+        raise SystemExit(f"Gemini no terminó la respuesta (finish_reason={eleccion.finish_reason}).")
+    if not texto:
+        raise SystemExit("Gemini no generó un briefing con contenido.")
+    return texto + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lote", type=Path, help="Reutiliza un lote JSON guardado")
     args = parser.parse_args()
+    load_dotenv(ROOT / ".env")
 
     if args.lote:
         noticias = json.loads(args.lote.read_text(encoding="utf-8"))
@@ -63,7 +90,7 @@ def main():
         noticias = recoger_noticias()
 
     if not noticias:
-        raise SystemExit("El lote está vacío. Se omite la llamada a Codex.")
+        raise SystemExit("El lote está vacío. Se omite la llamada a Gemini.")
 
     ejecucion = ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     ejecucion.mkdir(parents=True)
@@ -74,15 +101,7 @@ def main():
 
     salida = ejecucion / "briefing.md"
     print(f"\n{len(noticias)} artículos. Ejecución: {ejecucion}", flush=True)
-    subprocess.run(
-        ["codex", "exec", "--sandbox", "read-only", "-o", str(salida), "-"],
-        input=f"{prompt}\n\nArtículos en JSON:\n{lote}",
-        text=True,
-        cwd=ROOT,
-        check=True,
-    )
-    if not salida.is_file() or not salida.read_text(encoding="utf-8").strip():
-        raise SystemExit("Codex no generó un briefing con contenido.")
+    salida.write_text(generar(prompt, lote), encoding="utf-8")
 
     if not args.lote:
         historial = state.load()

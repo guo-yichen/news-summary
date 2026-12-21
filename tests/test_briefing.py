@@ -1,7 +1,6 @@
 import importlib
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -39,29 +38,38 @@ class BriefingTests(unittest.TestCase):
         ])))
         self.enterContext(patch.object(briefing.trafilatura, "fetch_url", return_value="<html>"))
         self.enterContext(patch.object(briefing.trafilatura, "extract", return_value="Texto. " * 80))
-        self.codex = self.enterContext(patch.object(briefing.subprocess, "run", side_effect=self.generate))
+        self.enterContext(patch.dict(os.environ, GEMINI_API_KEY="test-key"))
+        self.client = self.enterContext(patch.object(briefing, "OpenAI"))
+        self.codex = self.client.return_value.chat.completions.create
+        self.codex.side_effect = self.generate
 
-    def generate(self, command, **kwargs):
-        self.assertTrue(kwargs["check"])
+    @staticmethod
+    def response(text="# Briefing", reason="stop"):
+        message = SimpleNamespace(content=text)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=reason)])
+
+    @staticmethod
+    def model_input(call):
+        return call.kwargs["messages"][-1]["content"]
+
+    def generate(self, **kwargs):
         self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)
-        output = Path(command[command.index("-o") + 1])
-        output.write_text("# Briefing\n", encoding="utf-8")
-        return output
+        return self.response()
 
     def run_briefing(self, *args):
         with patch.object(sys, "argv", ["briefing", *args]):
             briefing.main()
 
     def test_live_briefing_records_only_the_sent_article(self):
-        def generate_and_update_state(command, **kwargs):
-            self.generate(command, **kwargs)
+        def generate_and_update_state(**kwargs):
             historial = state.load()
             state.mark_seen(historial, "seenVideos", "during-generation")
             state.save(historial)
+            return self.response()
 
         self.codex.side_effect = generate_and_update_state
         self.run_briefing()
-        model_input = self.codex.call_args.kwargs["input"]
+        model_input = self.model_input(self.codex.call_args)
         self.assertIn(self.first_url, model_input)
         self.assertNotIn(self.second_url, model_input)
         self.assertEqual(set(state.load()["seenArticles"]), {self.first_url})
@@ -75,32 +83,32 @@ class BriefingTests(unittest.TestCase):
         self.assertEqual(fetch_rss(self.feed_url, self.source), [])
 
     def test_generation_failure_preserves_history(self):
-        def fail_after_writing(command, **kwargs):
-            self.generate(command, **kwargs)
-            raise subprocess.CalledProcessError(1, command)
-
-        self.codex.side_effect = fail_after_writing
-        with self.assertRaises(subprocess.CalledProcessError):
+        self.codex.side_effect = RuntimeError("API failed")
+        with self.assertRaises(RuntimeError):
             self.run_briefing()
         self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)
 
-    def test_missing_or_blank_output_preserves_history(self):
-        for content in (None, "", " \n"):
-            with self.subTest(content=content):
-                def generate_incomplete(command, **kwargs):
-                    if content is not None:
-                        output = Path(command[command.index("-o") + 1])
-                        output.write_text(content, encoding="utf-8")
-
-                self.codex.side_effect = generate_incomplete
+    def test_empty_or_truncated_output_preserves_history(self):
+        for text, reason in ((None, "stop"), ("", "stop"), (" \n", "stop"), ("# Parcial", "length")):
+            with self.subTest(text=text, reason=reason):
+                self.codex.side_effect = lambda **kwargs: self.response(text, reason)
                 with self.assertRaises(SystemExit):
                     self.run_briefing()
                 self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)
+
+    def test_uses_gemini_endpoint_and_configured_model(self):
+        with patch.dict(os.environ, GEMINI_MODEL="gemini-test"):
+            self.run_briefing()
+        self.assertEqual(self.client.call_args.kwargs["base_url"], briefing.GEMINI_BASE_URL)
+        self.assertEqual(self.client.call_args.kwargs["api_key"], "test-key")
+        self.assertEqual(self.codex.call_args.kwargs["model"], "gemini-test")
+        briefings = list(self.root.glob("runs/*/briefing.md"))
+        self.assertEqual([b.read_text(encoding="utf-8") for b in briefings], ["# Briefing\n"])
 
     def test_saved_batch_preserves_history_without_collecting(self):
         batch = self.root / "saved.json"
         batch.write_text(json.dumps([{"url": self.first_url}]), encoding="utf-8")
         self.run_briefing("--lote", str(batch))
-        self.assertIn(self.first_url, self.codex.call_args.kwargs["input"])
+        self.assertIn(self.first_url, self.model_input(self.codex.call_args))
         briefing.load_sources.assert_not_called()
         self.assertEqual(self.history.read_text(encoding="utf-8"), self.before)

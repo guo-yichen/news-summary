@@ -7,3 +7,5 @@ gmail_credentials.json
 .claude/
 summaries/
 ROADMAP.md
+runs/
+state.json
