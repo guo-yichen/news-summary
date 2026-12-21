@@ -6,7 +6,8 @@ Proyecto de aprendizaje: explica las decisiones y cita los archivos que las resp
 ## Arquitectura
 
 - `src/briefing.py`: punto de entrada (`python -m src.briefing`). Funciones `load_sources`,
-  `recoger_noticias` (RSS + texto completo con trafilatura), `generar` (Gemini) y `main`.
+  `recoger_noticias` (RSS + texto completo con trafilatura), `pedir` (una llamada a un modelo),
+  `generar` (principal + respaldo; devuelve `(texto, modelo)`) y `main`.
 - `src/fetchers/rss.py`: lectura de feeds. briefing.py la llama con `record_seen=False`:
   solo `main` marca noticias como vistas, y solo tras generar y enviar.
 - `src/state.py`: estado de deduplicación (JSON, 7 días de retención). La ruta sale de
@@ -20,9 +21,18 @@ Proyecto de aprendizaje: explica las decisiones y cita los archivos que las resp
 ## Gemini
 
 Cliente `openai` con `base_url=https://generativelanguage.googleapis.com/v1beta/openai/`,
-clave en `GEMINI_API_KEY`, modelo en `GEMINI_MODEL` (por defecto `gemini-3.8-flash`).
-Nivel gratuito: Google puede usar el contenido para mejorar sus productos; aquí solo se
-envían artículos públicos. Las respuestas pueden tardar minutos (timeout del cliente: 600 s).
+clave en `GEMINI_API_KEY`.
+
+- Principal: `GEMINI_MODEL` (por defecto `gemini-3.8-flash`), timeout 300 s, 3 reintentos.
+- Respaldo: `GEMINI_FALLBACK_MODEL` (por defecto `gemini-3.5-flash-lite`), 1 reintento.
+  Solo se usa con errores transitorios (`TRANSITORIOS`: `RateLimitError`, `InternalServerError`
+  = 5xx, `APIConnectionError` ⊃ `APITimeoutError`) después de los reintentos del SDK.
+  400/401/403/404 y respuestas vacías o truncadas fallan sin respaldo.
+- El modelo usado se registra en el log, en `runs/<id>/modelo.txt` y en «Generado con <modelo>»
+  al final del correo (no en `briefing.md`).
+- Nivel gratuito: Google puede usar el contenido para mejorar sus productos; aquí solo se
+  envían artículos públicos. Los modelos Flash han dado 503 por saturación en horas punta.
+- `openai` 3.x usa `httpx2`; los tests importan `httpx2` con `httpx` como alternativa.
 
 ## Reglas
 

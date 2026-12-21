@@ -7,6 +7,8 @@
 RSS (3 feeds de IA, `sources.example.yaml`) → `src/briefing.py` → Gemini
 (cliente `openai`, endpoint compatible con OpenAI) → `runs/<id>/briefing.md` → correo
 (`src/email_sender.py`, Gmail SMTP) → `state.json` (deduplicación).
+Gemini: modelo principal `GEMINI_MODEL` y, solo con errores transitorios (429, 5xx, timeout,
+conexión), modelo de respaldo `GEMINI_FALLBACK_MODEL`.
 En Actions: `.github/workflows/daily-summary.yml`, todos los días a las 07:10 Europe/Madrid
 y con lanzamiento manual.
 
@@ -24,6 +26,7 @@ y ejecutar `python -m src.briefing` (`--sin-correo`, `--lote runs/<id>/lote.json
 | `EMAIL_PASSWORD` | secret | Contraseña de aplicación de esa cuenta |
 | `EMAIL_TO` | secret | Destinatarios, separados por comas |
 | `GEMINI_MODEL` | variable (opcional) | Por defecto `gemini-3.8-flash` |
+| `GEMINI_FALLBACK_MODEL` | variable (opcional) | Por defecto `gemini-3.5-flash-lite` |
 
 ## Verificado
 
@@ -39,7 +42,10 @@ y ejecutar `python -m src.briefing` (`--sin-correo`, `--lote runs/<id>/lote.json
 - Documentación de GitHub (`workflow-syntax`, `on.schedule`): admite
   `timezone: "<IANA>"`; por defecto usa UTC.
 - La recogida real de RSS funciona: `runs/20261221-165809-405477/lote.json`, con 3 artículos.
-- Tests: `python -m unittest discover -s tests -v` → 12 tests OK.
+- Tests: `python -m unittest discover -s tests -v` → 17 tests OK, incluidos los del respaldo:
+  el principal responde y no se usa el respaldo; 503/429/timeout/conexión pasan al respaldo y
+  lo registran; 400/401/403/404 fallan sin respaldo; si fallan los dos, no hay correo y el
+  estado no cambia.
 - Si la generación falla, el estado de deduplicación no cambia (visto en los fallos reales).
 - **Briefing completo y correo** (2026-12-21, verificado por el usuario): con
   `GEMINI_MODEL=gemini-3.5-flash-lite` y `--lote runs/20261221-165809-405477/lote.json` se generó
@@ -48,6 +54,14 @@ y ejecutar `python -m src.briefing` (`--sin-correo`, `--lote runs/<id>/lote.json
   Observación: el modelo tituló la primera sección «IA Aplicada y Consultoría Tecnológica»
   en lugar de usar el nombre de la categoría; el prompt v3 no lo exige. Falta comparar con
   `gemini-3.8-flash`.
+- **Respaldo en una ejecución real** (2026-12-21, 17:26–17:37 hora de Madrid):
+  `--lote runs/20261221-165809-405477/lote.json` sin `GEMINI_MODEL` en el entorno →
+  `gemini-3.8-flash falló (InternalServerError, 503). Probando gemini-3.5-flash-lite.` →
+  `Modelo usado: gemini-3.5-flash-lite`, `Correo enviado.` Artefactos en
+  `runs/20261221-172633-701330/` (`modelo.txt` = `gemini-3.5-flash-lite`). Esta vez el
+  briefing usa secciones con nombres de categoría (Destacado, En una línea, Para el café)
+  y numera el registro desde 0 (la ejecución anterior, desde 1): el prompt v3 no fija la base.
+  El 503 del principal tardó ~10 min en llegar (antes llegaba en 1 s).
 
 ## Pendiente de verificar
 
@@ -55,7 +69,14 @@ y ejecutar `python -m src.briefing` (`--sin-correo`, `--lote runs/<id>/lote.json
   Madrid) fallaron con `503 UNAVAILABLE`, *"This model is currently experiencing high demand"*,
   tanto en `gemini-3.8-flash` como en `gemini-3.6-flash`, también con 5 reintentos.
   `gemini-3.5-flash-lite` sí respondía.
+- Que el correo de la ejecución con respaldo muestre «Generado con gemini-3.5-flash-lite».
 - La primera ejecución en Actions (secrets, caché y horario real de llegada).
+
+## Propuestas (sin aplicar)
+
+- `OPENAI_LOG=info` en el workflow: los reintentos y timeouts del SDK no aparecen en el log
+  hasta que se agotan; con esta variable se verían en Actions.
+- Precisar en el prompt si el «número en el JSON» empieza en 0 o en 1.
 
 ## Siguiente prueba
 
