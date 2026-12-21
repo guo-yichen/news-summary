@@ -7,7 +7,7 @@ from pathlib import Path
 import trafilatura
 import yaml
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import APIConnectionError, InternalServerError, OpenAI, RateLimitError
 
 from src import state
 from src.email_sender import send_email
@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "prompts" / "briefing_es_v3.txt"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 MODELO_POR_DEFECTO = "gemini-3.8-flash"
+RESPALDO_POR_DEFECTO = "gemini-3.5-flash-lite"
+# Errores transitorios: solo con ellos se prueba el modelo de respaldo.
+# APIConnectionError incluye APITimeoutError; InternalServerError, cualquier 5xx.
+TRANSITORIOS = (RateLimitError, InternalServerError, APIConnectionError)
 
 
 def load_sources(config_path):
@@ -62,15 +66,9 @@ def recoger_noticias():
     return noticias
 
 
-def generar(prompt, lote):
-    cliente = OpenAI(
-        api_key=os.environ["GEMINI_API_KEY"],
-        base_url=GEMINI_BASE_URL,
-        timeout=600,
-        max_retries=5,  # Gemini devuelve 503 cuando está saturado
-    )
+def pedir(cliente, modelo, prompt, lote):
     respuesta = cliente.chat.completions.create(
-        model=os.environ.get("GEMINI_MODEL") or MODELO_POR_DEFECTO,
+        model=modelo,
         messages=[
             {"role": "system", "content": prompt},
             {"role": "user", "content": f"Artículos en JSON:\n{lote}"},
@@ -79,10 +77,28 @@ def generar(prompt, lote):
     eleccion = respuesta.choices[0]
     texto = (eleccion.message.content or "").strip()
     if eleccion.finish_reason != "stop":
-        raise SystemExit(f"Gemini no terminó la respuesta (finish_reason={eleccion.finish_reason}).")
+        raise SystemExit(f"{modelo} no terminó la respuesta (finish_reason={eleccion.finish_reason}).")
     if not texto:
-        raise SystemExit("Gemini no generó un briefing con contenido.")
+        raise SystemExit(f"{modelo} no generó un briefing con contenido.")
     return texto + "\n"
+
+
+def generar(prompt, lote):
+    """Devuelve (briefing, modelo usado). Pasa al respaldo solo con errores transitorios."""
+    principal = os.environ.get("GEMINI_MODEL") or MODELO_POR_DEFECTO
+    respaldo = os.environ.get("GEMINI_FALLBACK_MODEL") or RESPALDO_POR_DEFECTO
+    cliente = OpenAI(
+        api_key=os.environ["GEMINI_API_KEY"],
+        base_url=GEMINI_BASE_URL,
+        timeout=300,
+        max_retries=3,
+    )
+    try:
+        return pedir(cliente, principal, prompt, lote), principal
+    except TRANSITORIOS as error:
+        codigo = getattr(error, "status_code", "sin respuesta")
+        print(f"{principal} falló ({type(error).__name__}, {codigo}). Probando {respaldo}.", flush=True)
+    return pedir(cliente.with_options(max_retries=1), respaldo, prompt, lote), respaldo
 
 
 def datos_correo():
@@ -118,13 +134,15 @@ def main():
 
     salida = ejecucion / "briefing.md"
     print(f"\n{len(noticias)} artículos. Ejecución: {ejecucion}", flush=True)
-    briefing = generar(prompt, lote)
+    briefing, modelo = generar(prompt, lote)
     salida.write_text(briefing, encoding="utf-8")
-    print(f"\nBriefing guardado en {salida}")
+    (ejecucion / "modelo.txt").write_text(modelo + "\n", encoding="utf-8")
+    print(f"\nModelo usado: {modelo}")
+    print(f"Briefing guardado en {salida}")
 
     if correo:
         usuario, clave, destino = correo
-        send_email(briefing, date=date.today().isoformat(), smtp_user=usuario,
+        send_email(f"{briefing}\n---\nGenerado con {modelo}\n", date=date.today().isoformat(), smtp_user=usuario,
                    smtp_password=clave, to_address=destino, language="es")
         print("Correo enviado.")
 
