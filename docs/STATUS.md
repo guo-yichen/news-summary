@@ -62,6 +62,7 @@ y ejecutar `python -m src.briefing` (`--sin-correo`, `--lote runs/<id>/lote.json
   briefing usa secciones con nombres de categoría (Destacado, En una línea, Para el café)
   y numera el registro desde 0 (la ejecución anterior, desde 1): el prompt v3 no fija la base.
   El 503 del principal tardó ~10 min en llegar (antes llegaba en 1 s).
+  El usuario confirmó que el correo llegó con «Generado con gemini-3.5-flash-lite» al final.
 
 ## Pendiente de verificar
 
@@ -69,7 +70,6 @@ y ejecutar `python -m src.briefing` (`--sin-correo`, `--lote runs/<id>/lote.json
   Madrid) fallaron con `503 UNAVAILABLE`, *"This model is currently experiencing high demand"*,
   tanto en `gemini-3.8-flash` como en `gemini-3.6-flash`, también con 5 reintentos.
   `gemini-3.5-flash-lite` sí respondía.
-- Que el correo de la ejecución con respaldo muestre «Generado con gemini-3.5-flash-lite».
 - La primera ejecución en Actions (secrets, caché y horario real de llegada).
 
 ## Propuestas (sin aplicar)
