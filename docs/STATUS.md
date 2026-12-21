@@ -41,19 +41,25 @@ y ejecutar `python -m src.briefing` (`--sin-correo`, `--lote runs/<id>/lote.json
 - La recogida real de RSS funciona: `runs/20261221-165809-405477/lote.json`, con 3 artículos.
 - Tests: `python -m unittest discover -s tests -v` → 12 tests OK.
 - Si la generación falla, el estado de deduplicación no cambia (visto en los fallos reales).
+- **Briefing completo y correo** (2026-12-21, verificado por el usuario): con
+  `GEMINI_MODEL=gemini-3.5-flash-lite` y `--lote runs/20261221-165809-405477/lote.json` se generó
+  `runs/20261221-172013-270428/briefing.md` y llegó el correo. Estructura: una sección con los
+  3 artículos como destacados, «Para el café» y «Registro de prueba» con una fila por artículo.
+  Observación: el modelo tituló la primera sección «IA Aplicada y Consultoría Tecnológica»
+  en lugar de usar el nombre de la categoría; el prompt v3 no lo exige. Falta comparar con
+  `gemini-3.8-flash`.
 
 ## Pendiente de verificar
 
-- **Generación del briefing completo**: las 4 ejecuciones reales del 2026-12-21 (~17:00 hora de
+- **Generación con `gemini-3.8-flash`**: las 4 ejecuciones reales del 2026-12-21 (~17:00 hora de
   Madrid) fallaron con `503 UNAVAILABLE`, *"This model is currently experiencing high demand"*,
   tanto en `gemini-3.8-flash` como en `gemini-3.6-flash`, también con 5 reintentos.
   `gemini-3.5-flash-lite` sí respondía.
-- La llegada del correo de prueba.
 - La primera ejecución en Actions (secrets, caché y horario real de llegada).
 
 ## Siguiente prueba
 
-1. `python -m src.briefing --lote runs/20261221-165809-405477/lote.json` y comprobar que
-   `briefing.md` sigue el prompt v3 (secciones + «Registro de prueba») y que llega el correo.
+1. `python -m src.briefing --lote runs/20261221-165809-405477/lote.json` con `gemini-3.8-flash`
+   y comparar el `briefing.md` con el generado por `gemini-3.5-flash-lite`.
 2. Crear los secrets, lanzar `workflow_dispatch` y revisar el log y el artifact `briefing-<run_id>`.
 3. Al día siguiente, anotar a qué hora llegó el correo programado.
